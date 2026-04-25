@@ -1,5 +1,6 @@
 from kfp.dsl import component, Input, Output, Dataset, Metrics
 
+
 @component(base_image='kfp-a4-base:v1')
 def validate_data(
     input_dataset: Input[Dataset],

@@ -17,9 +17,7 @@ Requirements:
 """
 
 import argparse
-import json
 import logging
-import random
 import time
 from typing import Dict, Any
 
@@ -202,7 +200,7 @@ def main():
     print(f"  Reference (early) rows : {len(early)}")
     print(f"  Current   (late)  rows : {len(late)}")
     print(f"  Evidently drift score  : {drift_score:.4f}")
-    print(f"  Drift alert threshold  : 0.50")
+    print("  Drift alert threshold  : 0.50")
     print(f"  Alert triggered        : {'YES ⚠️' if drift_score > 0.5 else 'NO ✓'}")
     print(f"  HTML report            : {args.report_path}")
     print("=" * 60)

@@ -15,10 +15,9 @@ from contextlib import asynccontextmanager
 from typing import Dict, Any
 
 import joblib
-import numpy as np
 import pandas as pd
 import shap
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from prometheus_client import (
     Counter, Histogram, Gauge, generate_latest, CONTENT_TYPE_LATEST
@@ -80,7 +79,7 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"SHAP explainer init failed (non-fatal): {e}")
     except FileNotFoundError:
-        logger.warning(f"Model file not found at {model_path}. /predict will fail until model is loaded.")
+        logger.warning(f"Model file not found at {model_path}. /predict will fail.")
     yield
     logger.info("Shutting down inference service.")
 
@@ -96,6 +95,7 @@ app = FastAPI(
 # ── Request / Response schemas ────────────────────────────────────────────────
 class TransactionFeatures(BaseModel):
     features: Dict[str, Any]
+
 
 class PredictionResponse(BaseModel):
     fraud_probability: float

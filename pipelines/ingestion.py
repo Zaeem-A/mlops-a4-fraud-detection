@@ -1,5 +1,6 @@
 from kfp.dsl import component, Output, Dataset
 
+
 @component(base_image='kfp-a4-base:v1')
 def ingest_data(
     data_path: str,
@@ -18,7 +19,9 @@ def ingest_data(
         nrows_arg = nrows if nrows > 0 else None
 
         if data_path.startswith('s3://'):
-            import boto3, tempfile, os
+            import boto3
+            import tempfile
+            import os
             from botocore.client import Config
             parts = data_path[5:].split('/', 1)
             bucket, key = parts[0], parts[1]

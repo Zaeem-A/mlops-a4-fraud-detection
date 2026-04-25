@@ -1,5 +1,6 @@
 from kfp.dsl import component, Input, Output, Dataset, Model, Metrics, ClassificationMetrics, HTML
 
+
 @component(base_image='kfp-a4-base:v1')
 def evaluate_model(
     test_dataset: Input[Dataset],
@@ -10,7 +11,10 @@ def evaluate_model(
 ):
     import pandas as pd
     import joblib
-    from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix as cm
+    from sklearn.metrics import (
+        accuracy_score, precision_score, recall_score,
+        f1_score, roc_auc_score, confusion_matrix as cm
+    )
     import shap
     import matplotlib.pyplot as plt
     import logging
@@ -72,7 +76,10 @@ def evaluate_model(
         plt.close()
         
         encoded = base64.b64encode(buf.getvalue()).decode('utf-8')
-        html_content = f"<h2>SHAP Feature Importance</h2><img src='data:image/png;base64,{encoded}'/>"
+        html_content = (
+            f"<h2>SHAP Feature Importance</h2>"
+            f"<img src='data:image/png;base64,{encoded}'/>"
+        )
         
         with open(shap_plots.path, 'w') as f:
             f.write(html_content)

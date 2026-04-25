@@ -1,5 +1,3 @@
-import kfp
-from kfp import dsl
 from kfp.dsl import pipeline
 from ingestion import ingest_data
 from validation import validate_data
@@ -14,7 +12,7 @@ from deploy import deploy_model
 
 @pipeline(
     name="Fraud Detection Pipeline",
-    description="End-to-end pipeline for IEEE CIS Fraud Detection with multi-model training and conditional deployment"
+    description="End-to-end pipeline for IEEE CIS Fraud Detection with multi-model training"
 )
 def fraud_pipeline(
     data_path: str = "s3://mlpipeline/data/train_transaction.csv",

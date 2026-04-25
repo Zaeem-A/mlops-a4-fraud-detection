@@ -1,5 +1,6 @@
 from kfp.dsl import component, Input, Output, Dataset, Model, Metrics
 
+
 @component(base_image='kfp-a4-base:v1')
 def train_gb(
     input_dataset: Input[Dataset],
@@ -10,7 +11,7 @@ def train_gb(
     import pandas as pd
     import xgboost as xgb
     from sklearn.model_selection import train_test_split
-    from sklearn.metrics import accuracy_score, recall_score, precision_score
+    from sklearn.metrics import accuracy_score, recall_score
     import joblib
     import logging
 

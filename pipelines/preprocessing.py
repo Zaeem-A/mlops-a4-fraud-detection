@@ -1,5 +1,6 @@
 from kfp.dsl import component, Input, Output, Dataset
 
+
 @component(base_image='kfp-a4-base:v1')
 def preprocess_data(
     input_dataset: Input[Dataset],
@@ -10,7 +11,6 @@ def preprocess_data(
     from sklearn.impute import SimpleImputer
     import category_encoders as ce
     import logging
-    import pickle
 
     logging.basicConfig(level=logging.INFO)
     logger = logging.getLogger(__name__)

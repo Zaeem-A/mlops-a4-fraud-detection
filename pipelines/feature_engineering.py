@@ -1,5 +1,6 @@
 from kfp.dsl import component, Input, Output, Dataset
 
+
 @component(base_image='kfp-a4-base:v1')
 def feature_engineering(
     input_dataset: Input[Dataset],
