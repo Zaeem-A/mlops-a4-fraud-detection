@@ -17,7 +17,7 @@ def preprocess_data(
 
     logger.info("Starting preprocessing...")
     df = pd.read_csv(input_dataset.path)
-    
+
     # 1. Handle Missing Values (Advanced Strategies)
     # Numerical: Median imputation
     # Categorical: Constant imputation ('Missing')

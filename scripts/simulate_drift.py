@@ -95,8 +95,8 @@ def compute_drift(reference: pd.DataFrame, current: pd.DataFrame) -> float:
     result = report.as_dict()
     drift_info = result['metrics'][0]['result']
     drift_score = drift_info.get('share_of_drifted_columns', 0.0)
-    n_drifted   = drift_info.get('number_of_drifted_columns', 0)
-    n_total     = drift_info.get('number_of_columns', len(num_cols))
+    n_drifted = drift_info.get('number_of_drifted_columns', 0)
+    n_total = drift_info.get('number_of_columns', len(num_cols))
 
     logger.info(
         f"Evidently report — drifted columns: {n_drifted}/{n_total} "
@@ -150,7 +150,7 @@ def main():
     # ── Temporal split ───────────────────────────────────────────────────────
     median_dt = df['TransactionDT'].median()
     early = df[df['TransactionDT'] <= median_dt].copy()
-    late  = df[df['TransactionDT'] >  median_dt].copy()
+    late = df[df['TransactionDT'] > median_dt].copy()
 
     logger.info(
         f"Temporal split — early: {len(early)} rows "
@@ -160,7 +160,7 @@ def main():
     # Remove label from features before sending (keep isFraud only for stats)
     feature_cols = [c for c in df.columns if c != 'isFraud']
     early_X = early[feature_cols]
-    late_X  = late[feature_cols]
+    late_X = late[feature_cols]
 
     # ── Phase 1: requests from early (stable) distribution ───────────────────
     logger.info("=== Phase 1: Sending requests from EARLY (reference) distribution ===")

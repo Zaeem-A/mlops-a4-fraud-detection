@@ -31,7 +31,7 @@ def evaluate_model(
 
     model = joblib.load(model_artifact.path)
     y_pred = model.predict(X)
-    
+
     if hasattr(model, "predict_proba"):
         y_prob = model.predict_proba(X)[:, 1]
     else:
@@ -63,24 +63,24 @@ def evaluate_model(
     logger.info("Generating SHAP explanations...")
     # Using a small background dataset for speed
     X_sample = X.sample(n=min(100, len(X)), random_state=42)
-    
+
     try:
         explainer = shap.Explainer(model, X_sample)
         shap_values = explainer(X_sample)
-        
+
         plt.figure(figsize=(10, 6))
         shap.summary_plot(shap_values, X_sample, show=False)
-        
+
         buf = BytesIO()
         plt.savefig(buf, format="png", bbox_inches='tight')
         plt.close()
-        
+
         encoded = base64.b64encode(buf.getvalue()).decode('utf-8')
         html_content = (
             f"<h2>SHAP Feature Importance</h2>"
             f"<img src='data:image/png;base64,{encoded}'/>"
         )
-        
+
         with open(shap_plots.path, 'w') as f:
             f.write(html_content)
         logger.info("SHAP plot generated.")

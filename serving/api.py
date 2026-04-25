@@ -29,32 +29,32 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # ── Prometheus Metrics ────────────────────────────────────────────────────────
-PREDICTION_REQUESTS  = Counter(
+PREDICTION_REQUESTS = Counter(
     'prediction_requests_total',
     'Total number of prediction requests'
 )
-PREDICTION_LATENCY   = Histogram(
+PREDICTION_LATENCY = Histogram(
     'prediction_latency_seconds',
     'Prediction request latency in seconds',
     buckets=[0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0]
 )
-FRAUD_PREDICTIONS    = Counter(
+FRAUD_PREDICTIONS = Counter(
     'fraud_predictions_total',
     'Total number of transactions predicted as fraud'
 )
-ERROR_REQUESTS       = Counter(
+ERROR_REQUESTS = Counter(
     'error_requests_total',
     'Total number of failed prediction requests'
 )
-MODEL_RECALL         = Gauge(
+MODEL_RECALL = Gauge(
     'model_recall_gauge',
     'Current model recall on labeled feedback window'
 )
-FALSE_POSITIVE_RATE  = Gauge(
+FALSE_POSITIVE_RATE = Gauge(
     'false_positive_rate_gauge',
     'Current model false positive rate'
 )
-DATA_DRIFT_SCORE     = Gauge(
+DATA_DRIFT_SCORE = Gauge(
     'data_drift_score',
     'Evidently data drift score (0=no drift, 1=full drift)'
 )

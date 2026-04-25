@@ -34,7 +34,7 @@ app = FastAPI(
 RETRAINING_ALERTS = {"FraudRecallLow", "DataDriftDetected"}
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
-GITHUB_REPO  = os.getenv("GITHUB_REPO", "")   # e.g. "zaeem/fraud-detection"
+GITHUB_REPO = os.getenv("GITHUB_REPO", "")  # e.g. "zaeem/fraud-detection"
 
 
 # ── AlertManager payload schemas ──────────────────────────────────────────────
