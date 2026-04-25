@@ -11,8 +11,8 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_KFP:     ghcr.io/${{ github.repository_owner }}/kfp-a4-base
-  IMAGE_SERVING: ghcr.io/${{ github.repository_owner }}/fraud-serving
+  IMAGE_KFP: ghcr.io/zaeem-a/kfp-a4-base
+  IMAGE_SERVING: ghcr.io/zaeem-a/fraud-serving
 
 jobs:
   # ─────────────────────────────────────────────────────────────────────────────
