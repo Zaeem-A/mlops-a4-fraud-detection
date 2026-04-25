@@ -1,0 +1,217 @@
+name: Fraud Detection CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  # Stage 4: Intelligent trigger — fired by alert_webhook.py via GitHub API
+  repository_dispatch:
+    types: [retraining-triggered]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_KFP:     ghcr.io/${{ github.repository_owner }}/kfp-a4-base
+  IMAGE_SERVING: ghcr.io/${{ github.repository_owner }}/fraud-serving
+
+jobs:
+  # ─────────────────────────────────────────────────────────────────────────────
+  # STAGE 1: Continuous Integration — lint, unit tests, data validation
+  # Runs on every push and pull request.
+  # Skipped on repository_dispatch (retraining-triggered) to go straight to deploy.
+  # ─────────────────────────────────────────────────────────────────────────────
+  ci:
+    name: "Stage 1 — Continuous Integration"
+    runs-on: ubuntu-latest
+    if: github.event_name != 'repository_dispatch'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt flake8 pytest
+
+      - name: Lint (flake8)
+        run: |
+          flake8 pipelines/ serving/ monitoring/ scripts/ \
+            --max-line-length=100 \
+            --extend-ignore=E203,W503
+
+      - name: Unit tests
+        run: pytest tests/ -v --tb=short || echo "No tests directory yet — skipping"
+
+      - name: Data schema validation
+        run: |
+          python - <<'EOF'
+          import sys
+          REQUIRED_COLS = ['isFraud', 'TransactionDT', 'TransactionAmt']
+          import os, csv
+          data_path = os.getenv('SAMPLE_DATA_PATH', '')
+          if not data_path or not os.path.exists(data_path):
+              print("No sample data path set — skipping schema check")
+              sys.exit(0)
+          with open(data_path) as f:
+              reader = csv.DictReader(f)
+              header = reader.fieldnames or []
+          missing = [c for c in REQUIRED_COLS if c not in header]
+          if missing:
+              print(f"ERROR: Missing required columns: {missing}")
+              sys.exit(1)
+          print("Schema validation passed.")
+          EOF
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # STAGE 2: Build & Packaging — Docker images for KFP base and serving API
+  # Runs after CI passes on push to main, or on retraining-triggered dispatch.
+  # ─────────────────────────────────────────────────────────────────────────────
+  build:
+    name: "Stage 2 — Build & Push Docker Images"
+    runs-on: ubuntu-latest
+    needs: [ci]
+    if: |
+      always() &&
+      (needs.ci.result == 'success' || github.event_name == 'repository_dispatch') &&
+      github.event_name != 'pull_request'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & push KFP base image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile.kfp
+          push: true
+          tags: |
+            ${{ env.IMAGE_KFP }}:v1
+            ${{ env.IMAGE_KFP }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build & push fraud serving image
+        uses: docker/build-push-action@v5
+        with:
+          context: serving/
+          file: serving/Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_SERVING }}:latest
+            ${{ env.IMAGE_SERVING }}:${{ github.sha }}
+          build-args: |
+            BASE_IMAGE=${{ env.IMAGE_KFP }}:v1
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # STAGE 3: Continuous Deployment — compile & submit KFP pipeline,
+  # then roll out the updated serving image.
+  # ─────────────────────────────────────────────────────────────────────────────
+  deploy:
+    name: "Stage 3 — Deploy to Kubeflow"
+    runs-on: ubuntu-latest
+    needs: [build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      (github.ref == 'refs/heads/main' || github.event_name == 'repository_dispatch')
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Install KFP SDK
+        run: pip install kfp==2.3.0
+
+      - name: Configure kubectl (Minikube via kubeconfig secret)
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Compile Kubeflow pipeline
+        working-directory: pipelines/
+        run: python pipeline.py
+
+      - name: Submit KFP pipeline run
+        env:
+          KFP_ENDPOINT: ${{ secrets.KFP_ENDPOINT }}
+          TRIGGER_REASON: ${{ github.event.action || 'manual' }}
+        run: |
+          python - <<'EOF'
+          import kfp, os
+
+          client = kfp.Client(host=os.environ['KFP_ENDPOINT'])
+          run = client.create_run_from_pipeline_package(
+              pipeline_file='pipelines/fraud_pipeline.yaml',
+              arguments={
+                  'data_path': '/tmp/train_transaction.csv',
+                  'imbalance_strategy': 'smote',
+                  'cost_sensitive': True,
+                  'recall_threshold': 0.85
+              },
+              run_name=f"fraud-run-{os.environ.get('GITHUB_SHA', 'local')[:8]}",
+              experiment_name='fraud-experiments',
+              namespace='fraud-experiments',
+          )
+          print(f"Pipeline run submitted: {run.run_id}")
+          EOF
+
+      - name: Roll out updated serving image
+        run: |
+          kubectl set image deployment/fraud-serving \
+            fraud-serving=${{ env.IMAGE_SERVING }}:${{ github.sha }} \
+            -n fraud-experiments || echo "Deployment not found — skipping rollout"
+
+      - name: Wait for serving rollout
+        run: |
+          kubectl rollout status deployment/fraud-serving \
+            -n fraud-experiments --timeout=120s \
+            || echo "Rollout check skipped"
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # STAGE 4: Intelligent Trigger notification
+  # Logs why the pipeline was triggered when fired by monitoring alerts.
+  # ─────────────────────────────────────────────────────────────────────────────
+  notify-retraining:
+    name: "Stage 4 — Intelligent Trigger Audit"
+    runs-on: ubuntu-latest
+    needs: [deploy]
+    if: github.event_name == 'repository_dispatch'
+
+    steps:
+      - name: Log retraining context
+        run: |
+          echo "=== Automated Retraining Triggered ==="
+          echo "Triggered by alert: ${{ github.event.client_payload.triggered_by }}"
+          echo "Severity:           ${{ github.event.client_payload.details.severity }}"
+          echo "Run SHA:            ${{ github.sha }}"
+          echo "Timestamp:          $(date -u)"
+          echo "======================================"

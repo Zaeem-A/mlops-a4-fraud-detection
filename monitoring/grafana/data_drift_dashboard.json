@@ -1,0 +1,154 @@
+{
+  "__inputs": [],
+  "__requires": [
+    { "type": "grafana", "id": "grafana", "name": "Grafana", "version": "10.0.0" },
+    { "type": "datasource", "id": "prometheus", "name": "Prometheus", "version": "1.0.0" }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "enable": true,
+        "expr": "ALERTS{alertname=~\"DataDriftDetected|FraudRecallLow\", alertstate=\"firing\"}",
+        "hide": false,
+        "iconColor": "red",
+        "name": "Active Alerts",
+        "step": "60s",
+        "titleFormat": "{{alertname}}",
+        "type": "alert"
+      }
+    ]
+  },
+  "description": "Data drift monitoring: feature distribution shifts, missing value trends, anomaly detection, and alert annotations.",
+  "editable": true,
+  "graphTooltip": 1,
+  "id": null,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Data Drift Score (Evidently)",
+      "type": "timeseries",
+      "gridPos": { "h": 9, "w": 16, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "data_drift_score",
+          "legendFormat": "Drift Score",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "max": 1,
+          "custom": { "lineWidth": 2 },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green",  "value": null },
+              { "color": "yellow", "value": 0.3  },
+              { "color": "red",    "value": 0.5  }
+            ]
+          }
+        }
+      },
+      "options": {
+        "tooltip": { "mode": "multi" },
+        "thresholdsStyle": { "mode": "line+area" }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Drift Severity Gauge",
+      "type": "gauge",
+      "gridPos": { "h": 9, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        {
+          "expr": "data_drift_score",
+          "legendFormat": "Drift",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green",  "value": null },
+              { "color": "yellow", "value": 0.3  },
+              { "color": "red",    "value": 0.5  }
+            ]
+          }
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 3,
+      "title": "Model Recall vs. Drift Score (correlation view)",
+      "type": "timeseries",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 9 },
+      "targets": [
+        {
+          "expr": "data_drift_score",
+          "legendFormat": "Drift Score",
+          "refId": "A"
+        },
+        {
+          "expr": "model_recall_gauge",
+          "legendFormat": "Recall",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "lineWidth": 2 } },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Recall" },
+            "properties": [
+              { "id": "color", "value": { "fixedColor": "green", "mode": "fixed" } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Drift Score" },
+            "properties": [
+              { "id": "color", "value": { "fixedColor": "red", "mode": "fixed" } }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "title": "Retraining Triggers (DataDriftDetected alerts)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 18 },
+      "targets": [
+        {
+          "expr": "ALERTS{alertname=\"DataDriftDetected\", alertstate=\"firing\"}",
+          "legendFormat": "DataDriftDetected firing",
+          "refId": "A"
+        },
+        {
+          "expr": "ALERTS{alertname=\"FraudRecallLow\", alertstate=\"firing\"}",
+          "legendFormat": "FraudRecallLow firing",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "custom": { "lineWidth": 3 } }
+      }
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 38,
+  "tags": ["fraud-detection", "data-drift"],
+  "time": { "from": "now-24h", "to": "now" },
+  "timepicker": {},
+  "title": "Fraud Detection — Data Drift",
+  "uid": "fraud-data-drift",
+  "version": 1
+}

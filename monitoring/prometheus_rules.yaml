@@ -1,0 +1,94 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: fraud-detection-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack   # matches the Helm chart's ruleSelector
+spec:
+  groups:
+    - name: fraud-detection.model
+      interval: 60s
+      rules:
+        # Alert when fraud recall drops below 0.85 for more than 5 minutes
+        - alert: FraudRecallLow
+          expr: model_recall_gauge < 0.85
+          for: 5m
+          labels:
+            severity: critical
+            team: mlops
+          annotations:
+            summary: "Fraud model recall is critically low"
+            description: >
+              The fraud detection model recall has been below 0.85 for more
+              than 5 minutes (current value: {{ $value | printf "%.4f" }}).
+              Missed fraud cases have direct business impact. Triggering
+              automated retraining pipeline.
+            runbook_url: "https://github.com/$GITHUB_REPO/wiki/runbooks/FraudRecallLow"
+
+        # Alert when data drift exceeds threshold for more than 10 minutes
+        - alert: DataDriftDetected
+          expr: data_drift_score > 0.5
+          for: 10m
+          labels:
+            severity: warning
+            team: mlops
+          annotations:
+            summary: "Significant data drift detected in incoming transactions"
+            description: >
+              The Evidently data drift score has exceeded 0.5 for more than
+              10 minutes (current value: {{ $value | printf "%.4f" }}).
+              Feature distributions have shifted significantly from training.
+              Triggering retraining to adapt to new data patterns.
+            runbook_url: "https://github.com/$GITHUB_REPO/wiki/runbooks/DataDriftDetected"
+
+    - name: fraud-detection.api
+      interval: 30s
+      rules:
+        # Alert when p99 prediction latency exceeds 2 seconds
+        - alert: APILatencyHigh
+          expr: >
+            histogram_quantile(0.99,
+              rate(prediction_latency_seconds_bucket[5m])
+            ) > 2.0
+          for: 5m
+          labels:
+            severity: warning
+            team: mlops
+          annotations:
+            summary: "Fraud API p99 latency is above 2 seconds"
+            description: >
+              The 99th percentile prediction latency has exceeded 2s for 5
+              minutes (current p99: {{ $value | printf "%.2f" }}s).
+              This may indicate model loading issues or resource exhaustion.
+
+        # Alert when error rate exceeds 5% of requests
+        - alert: HighErrorRate
+          expr: >
+            rate(error_requests_total[5m])
+            /
+            (rate(prediction_requests_total[5m]) + 0.001)
+            > 0.05
+          for: 5m
+          labels:
+            severity: critical
+            team: mlops
+          annotations:
+            summary: "Fraud API error rate exceeds 5%"
+            description: >
+              More than 5% of prediction requests are failing
+              (current rate: {{ $value | printf "%.2%%" }}).
+              Check pod logs for inference errors.
+
+        # Alert on very low request throughput — possible service outage
+        - alert: APIRequestRateLow
+          expr: rate(prediction_requests_total[10m]) < 0.01
+          for: 15m
+          labels:
+            severity: warning
+            team: mlops
+          annotations:
+            summary: "Fraud API is receiving very few requests"
+            description: >
+              The prediction endpoint has had fewer than 0.01 req/s for
+              15 minutes. The service may be down or unreachable.

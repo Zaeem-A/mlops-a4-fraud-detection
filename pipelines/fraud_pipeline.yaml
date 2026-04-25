@@ -1,0 +1,926 @@
+# PIPELINE DEFINITION
+# Name: fraud-detection-pipeline
+# Description: End-to-end pipeline for IEEE CIS Fraud Detection with multi-model training and conditional deployment
+# Inputs:
+#    cost_sensitive: bool [Default: True]
+#    data_path: str [Default: 's3://mlpipeline/data/train_transaction.csv']
+#    imbalance_strategy: str [Default: 'smote']
+#    nrows: int [Default: 100000.0]
+#    recall_threshold: float [Default: 0.85]
+# Outputs:
+#    evaluate-model-confusion_matrix: system.ClassificationMetrics
+#    evaluate-model-metrics: system.Metrics
+#    train-gb-metrics: system.Metrics
+#    train-hybrid-metrics: system.Metrics
+#    train-lgbm-metrics: system.Metrics
+#    validate-data-metrics: system.Metrics
+components:
+  comp-deploy-model:
+    executorLabel: exec-deploy-model
+    inputDefinitions:
+      artifacts:
+        eval_metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+        model_artifact:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+      parameters:
+        recall_threshold:
+          defaultValue: 0.85
+          isOptional: true
+          parameterType: NUMBER_DOUBLE
+    outputDefinitions:
+      artifacts:
+        deployed_model:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+  comp-evaluate-model:
+    executorLabel: exec-evaluate-model
+    inputDefinitions:
+      artifacts:
+        model_artifact:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+        test_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        confusion_matrix:
+          artifactType:
+            schemaTitle: system.ClassificationMetrics
+            schemaVersion: 0.0.1
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+        shap_plots:
+          artifactType:
+            schemaTitle: system.HTML
+            schemaVersion: 0.0.1
+  comp-feature-engineering:
+    executorLabel: exec-feature-engineering
+    inputDefinitions:
+      artifacts:
+        input_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        imbalance_strategy:
+          defaultValue: smote
+          isOptional: true
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        output_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-ingest-data:
+    executorLabel: exec-ingest-data
+    inputDefinitions:
+      parameters:
+        data_path:
+          parameterType: STRING
+        nrows:
+          defaultValue: 100000.0
+          isOptional: true
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        output_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-preprocess-data:
+    executorLabel: exec-preprocess-data
+    inputDefinitions:
+      artifacts:
+        input_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        output_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+  comp-train-gb:
+    executorLabel: exec-train-gb
+    inputDefinitions:
+      artifacts:
+        input_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        cost_sensitive:
+          defaultValue: true
+          isOptional: true
+          parameterType: BOOLEAN
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+        model_artifact:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+  comp-train-hybrid:
+    executorLabel: exec-train-hybrid
+    inputDefinitions:
+      artifacts:
+        input_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        n_features:
+          defaultValue: 50.0
+          isOptional: true
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+        model_artifact:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+  comp-train-lgbm:
+    executorLabel: exec-train-lgbm
+    inputDefinitions:
+      artifacts:
+        input_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+      parameters:
+        cost_sensitive:
+          defaultValue: true
+          isOptional: true
+          parameterType: BOOLEAN
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+        model_artifact:
+          artifactType:
+            schemaTitle: system.Model
+            schemaVersion: 0.0.1
+  comp-validate-data:
+    executorLabel: exec-validate-data
+    inputDefinitions:
+      artifacts:
+        input_dataset:
+          artifactType:
+            schemaTitle: system.Dataset
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-deploy-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - deploy_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef deploy_model(\n    model_artifact: Input[Model],\n    eval_metrics:\
+          \ Input[Metrics],\n    deployed_model: Output[Model],\n    recall_threshold:\
+          \ float = 0.85\n):\n    \"\"\"\n    Conditional deployment: copies model\
+          \ to production path only if\n    recall >= recall_threshold.  Logs deployment_status\
+          \ for downstream use.\n    \"\"\"\n    import shutil\n    import logging\n\
+          \n    logging.basicConfig(level=logging.INFO)\n    logger = logging.getLogger(__name__)\n\
+          \n    # Read recall from the evaluation metrics artifact\n    recall = eval_metrics.metadata.get('recall',\
+          \ 0.0)\n    logger.info(f\"Deployment check \u2014 Recall: {recall:.4f},\
+          \ Threshold: {recall_threshold}\")\n\n    if recall >= recall_threshold:\n\
+          \        logger.info(\"Recall meets threshold. Deploying model to production\
+          \ path.\")\n        shutil.copy(model_artifact.path, deployed_model.path)\n\
+          \        deployed_model.metadata['deployment_status'] = 'deployed'\n   \
+          \     deployed_model.metadata['recall_at_deploy'] = recall\n        logger.info(\"\
+          Model deployed successfully.\")\n    else:\n        logger.warning(\n  \
+          \          f\"Recall {recall:.4f} is below threshold {recall_threshold}.\
+          \ \"\n            \"Model NOT deployed.\"\n        )\n        # Still write\
+          \ a placeholder so the output artifact is valid\n        with open(deployed_model.path,\
+          \ 'w') as f:\n            f.write('skipped')\n        deployed_model.metadata['deployment_status']\
+          \ = 'skipped'\n        deployed_model.metadata['recall_at_deploy'] = recall\n\
+          \n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 1.0
+          memoryLimit: 2.0
+    exec-evaluate-model:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate_model
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate_model(\n    test_dataset: Input[Dataset],\n    model_artifact:\
+          \ Input[Model],\n    metrics: Output[Metrics],\n    confusion_matrix: Output[ClassificationMetrics],\n\
+          \    shap_plots: Output[HTML]\n):\n    import pandas as pd\n    import joblib\n\
+          \    from sklearn.metrics import accuracy_score, precision_score, recall_score,\
+          \ f1_score, roc_auc_score, confusion_matrix as cm\n    import shap\n   \
+          \ import matplotlib.pyplot as plt\n    import logging\n    import base64\n\
+          \    from io import BytesIO\n\n    logging.basicConfig(level=logging.INFO)\n\
+          \    logger = logging.getLogger(__name__)\n\n    logger.info(\"Starting\
+          \ evaluation...\")\n    df = pd.read_csv(test_dataset.path)\n    X = df.drop(columns=['isFraud'])\n\
+          \    y = df['isFraud']\n\n    model = joblib.load(model_artifact.path)\n\
+          \    y_pred = model.predict(X)\n\n    if hasattr(model, \"predict_proba\"\
+          ):\n        y_prob = model.predict_proba(X)[:, 1]\n    else:\n        y_prob\
+          \ = y_pred\n\n    # Metrics calculation\n    acc = accuracy_score(y, y_pred)\n\
+          \    prec = precision_score(y, y_pred, zero_division=0)\n    rec = recall_score(y,\
+          \ y_pred, zero_division=0)\n    f1 = f1_score(y, y_pred, zero_division=0)\n\
+          \    auc = roc_auc_score(y, y_prob)\n\n    metrics.log_metric('accuracy',\
+          \ acc)\n    metrics.log_metric('precision', prec)\n    metrics.log_metric('recall',\
+          \ rec)\n    metrics.log_metric('f1_score', f1)\n    metrics.log_metric('auc_roc',\
+          \ auc)\n\n    logger.info(f\"Evaluation results - Acc: {acc}, Prec: {prec},\
+          \ Rec: {rec}, F1: {f1}, AUC: {auc}\")\n\n    # Confusion Matrix\n    matrix\
+          \ = cm(y, y_pred)\n    confusion_matrix.log_confusion_matrix(\n        ['Benign',\
+          \ 'Fraud'],\n        matrix.tolist()\n    )\n\n    # SHAP Explainability\
+          \ (Task 9)\n    logger.info(\"Generating SHAP explanations...\")\n    #\
+          \ Using a small background dataset for speed\n    X_sample = X.sample(n=min(100,\
+          \ len(X)), random_state=42)\n\n    try:\n        explainer = shap.Explainer(model,\
+          \ X_sample)\n        shap_values = explainer(X_sample)\n\n        plt.figure(figsize=(10,\
+          \ 6))\n        shap.summary_plot(shap_values, X_sample, show=False)\n\n\
+          \        buf = BytesIO()\n        plt.savefig(buf, format=\"png\", bbox_inches='tight')\n\
+          \        plt.close()\n\n        encoded = base64.b64encode(buf.getvalue()).decode('utf-8')\n\
+          \        html_content = f\"<h2>SHAP Feature Importance</h2><img src='data:image/png;base64,{encoded}'/>\"\
+          \n\n        with open(shap_plots.path, 'w') as f:\n            f.write(html_content)\n\
+          \        logger.info(\"SHAP plot generated.\")\n    except Exception as\
+          \ e:\n        logger.error(f\"SHAP generation failed: {e}\")\n        with\
+          \ open(shap_plots.path, 'w') as f:\n            f.write(f\"<p>SHAP generation\
+          \ failed: {e}</p>\")\n\n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 2.0
+          memoryLimit: 4.0
+    exec-feature-engineering:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - feature_engineering
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef feature_engineering(\n    input_dataset: Input[Dataset],\n  \
+          \  output_dataset: Output[Dataset],\n    imbalance_strategy: str = 'smote'\n\
+          ):\n    import pandas as pd\n    from imblearn.over_sampling import SMOTE\n\
+          \    from imblearn.under_sampling import RandomUnderSampler\n    import\
+          \ logging\n\n    logging.basicConfig(level=logging.INFO)\n    logger = logging.getLogger(__name__)\n\
+          \n    logger.info(f\"Starting feature engineering with imbalance_strategy='{imbalance_strategy}'...\"\
+          )\n    df = pd.read_csv(input_dataset.path)\n\n    if 'isFraud' not in df.columns:\n\
+          \        raise ValueError(\"Target column 'isFraud' not found.\")\n\n  \
+          \  X = df.drop(columns=['isFraud'])\n    y = df['isFraud']\n\n    logger.info(f\"\
+          Original target distribution: {y.value_counts().to_dict()}\")\n\n    if\
+          \ imbalance_strategy == 'smote':\n        logger.info(\"Applying SMOTE...\"\
+          )\n        sampler = SMOTE(random_state=42)\n        X_res, y_res = sampler.fit_resample(X,\
+          \ y)\n    elif imbalance_strategy == 'undersample':\n        logger.info(\"\
+          Applying Random Undersampling...\")\n        sampler = RandomUnderSampler(random_state=42)\n\
+          \        X_res, y_res = sampler.fit_resample(X, y)\n    elif imbalance_strategy\
+          \ == 'none':\n        logger.info(\"No resampling applied.\")\n        X_res,\
+          \ y_res = X, y\n    else:\n        raise ValueError(f\"Unknown imbalance_strategy:\
+          \ {imbalance_strategy}\")\n\n    logger.info(f\"Resampled target distribution:\
+          \ {y_res.value_counts().to_dict()}\")\n\n    # Recombine\n    df_res = pd.concat([X_res,\
+          \ y_res], axis=1)\n\n    # Save engineered data\n    df_res.to_csv(output_dataset.path,\
+          \ index=False)\n    logger.info(\"Feature engineering complete.\")\n\n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 2.0
+          memoryLimit: 4.0
+    exec-ingest-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - ingest_data
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef ingest_data(\n    data_path: str,\n    output_dataset: Output[Dataset],\n\
+          \    nrows: int = 100000\n):\n    import pandas as pd\n    import logging\n\
+          \n    logging.basicConfig(level=logging.INFO)\n    logger = logging.getLogger(__name__)\n\
+          \n    logger.info(f\"Ingesting data from {data_path} (nrows={nrows})\")\n\
+          \n    try:\n        nrows_arg = nrows if nrows > 0 else None\n\n       \
+          \ if data_path.startswith('s3://'):\n            import boto3, tempfile,\
+          \ os\n            from botocore.client import Config\n            parts\
+          \ = data_path[5:].split('/', 1)\n            bucket, key = parts[0], parts[1]\n\
+          \            s3 = boto3.client(\n                's3',\n               \
+          \ endpoint_url='http://minio-service.kubeflow:9000',\n                aws_access_key_id='minio',\n\
+          \                aws_secret_access_key='minio123',\n                config=Config(signature_version='s3v4'),\n\
+          \                region_name='us-east-1'\n            )\n            tmp\
+          \ = tempfile.mktemp(suffix='.csv')\n            s3.download_file(bucket,\
+          \ key, tmp)\n            df = pd.read_csv(tmp, nrows=nrows_arg)\n      \
+          \      os.remove(tmp)\n        else:\n            df = pd.read_csv(data_path,\
+          \ nrows=nrows_arg)\n\n        logger.info(f\"Dataset loaded. Shape: {df.shape}\"\
+          )\n        df.to_csv(output_dataset.path, index=False)\n        logger.info(f\"\
+          Data saved to {output_dataset.path}\")\n\n    except Exception as e:\n \
+          \       logger.error(f\"Failed to ingest data: {str(e)}\")\n        raise\
+          \ e\n\n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 2.0
+          memoryLimit: 6.0
+    exec-preprocess-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - preprocess_data
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef preprocess_data(\n    input_dataset: Input[Dataset],\n    output_dataset:\
+          \ Output[Dataset]\n):\n    import pandas as pd\n    import numpy as np\n\
+          \    from sklearn.impute import SimpleImputer\n    import category_encoders\
+          \ as ce\n    import logging\n    import pickle\n\n    logging.basicConfig(level=logging.INFO)\n\
+          \    logger = logging.getLogger(__name__)\n\n    logger.info(\"Starting\
+          \ preprocessing...\")\n    df = pd.read_csv(input_dataset.path)\n\n    #\
+          \ 1. Handle Missing Values (Advanced Strategies)\n    # Numerical: Median\
+          \ imputation\n    # Categorical: Constant imputation ('Missing')\n    numeric_cols\
+          \ = df.select_dtypes(include=[np.number]).columns.drop('isFraud', errors='ignore')\n\
+          \    categorical_cols = df.select_dtypes(include=['object', 'category']).columns\n\
+          \n    num_imputer = SimpleImputer(strategy='median')\n    if len(numeric_cols)\
+          \ > 0:\n        df[numeric_cols] = num_imputer.fit_transform(df[numeric_cols])\n\
+          \        logger.info(f\"Imputed {len(numeric_cols)} numerical columns with\
+          \ median.\")\n\n    cat_imputer = SimpleImputer(strategy='constant', fill_value='Missing')\n\
+          \    if len(categorical_cols) > 0:\n        df[categorical_cols] = cat_imputer.fit_transform(df[categorical_cols])\n\
+          \        logger.info(f\"Imputed {len(categorical_cols)} categorical columns\
+          \ with 'Missing'.\")\n\n    # 2. Handle High-Cardinality Categorical Features\
+          \ (Target Encoding)\n    # Using TargetEncoder from category_encoders\n\
+          \    if len(categorical_cols) > 0 and 'isFraud' in df.columns:\n       \
+          \ target_encoder = ce.TargetEncoder(cols=categorical_cols, smoothing=10)\n\
+          \        df[categorical_cols] = target_encoder.fit_transform(df[categorical_cols],\
+          \ df['isFraud'])\n        logger.info(\"Applied Target Encoding to categorical\
+          \ features.\")\n\n    # Save preprocessed data\n    df.to_csv(output_dataset.path,\
+          \ index=False)\n    logger.info(\"Preprocessing complete.\")\n\n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 2.0
+          memoryLimit: 4.0
+    exec-train-gb:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train_gb
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train_gb(\n    input_dataset: Input[Dataset],\n    model_artifact:\
+          \ Output[Model],\n    metrics: Output[Metrics],\n    cost_sensitive: bool\
+          \ = True\n):\n    import pandas as pd\n    import xgboost as xgb\n    from\
+          \ sklearn.model_selection import train_test_split\n    from sklearn.metrics\
+          \ import accuracy_score, recall_score, precision_score\n    import joblib\n\
+          \    import logging\n\n    logging.basicConfig(level=logging.INFO)\n   \
+          \ logger = logging.getLogger(__name__)\n\n    logger.info(f\"Starting GB\
+          \ training. Cost Sensitive: {cost_sensitive}\")\n    df = pd.read_csv(input_dataset.path)\n\
+          \n    X = df.drop(columns=['isFraud'])\n    y = df['isFraud']\n\n    X_train,\
+          \ X_val, y_train, y_val = train_test_split(X, y, test_size=0.2, random_state=42)\n\
+          \n    scale_pos_weight = 1.0\n    if cost_sensitive:\n        # Heavily\
+          \ penalize false negatives by weighting the positive (fraud) class\n   \
+          \     # Typical weight is (num_negative / num_positive), but we can amplify\
+          \ it.\n        num_pos = sum(y_train == 1)\n        num_neg = sum(y_train\
+          \ == 0)\n        if num_pos > 0:\n            scale_pos_weight = num_neg\
+          \ / num_pos * 2.0 # amplified penalty\n        logger.info(f\"Using scale_pos_weight:\
+          \ {scale_pos_weight}\")\n\n    model = xgb.XGBClassifier(\n        n_estimators=100,\
+          \ \n        max_depth=6, \n        scale_pos_weight=scale_pos_weight,\n\
+          \        random_state=42\n    )\n\n    model.fit(X_train, y_train)\n\n \
+          \   # Internal Validation\n    y_pred = model.predict(X_val)\n    acc =\
+          \ accuracy_score(y_val, y_pred)\n    rec = recall_score(y_val, y_pred, zero_division=0)\n\
+          \n    metrics.log_metric('internal_val_accuracy', acc)\n    metrics.log_metric('internal_val_recall',\
+          \ rec)\n    logger.info(f\"Internal Val - Acc: {acc:.4f}, Recall: {rec:.4f}\"\
+          )\n\n    # Save model\n    joblib.dump(model, model_artifact.path)\n   \
+          \ logger.info(\"Model saved successfully.\")\n\n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 4.0
+          memoryLimit: 6.0
+    exec-train-hybrid:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train_hybrid
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train_hybrid(\n    input_dataset: Input[Dataset],\n    model_artifact:\
+          \ Output[Model],\n    metrics: Output[Metrics],\n    n_features: int = 50\n\
+          ):\n    \"\"\"Random Forest classifier with SelectKBest feature selection\
+          \ (hybrid model).\"\"\"\n    import pandas as pd\n    from sklearn.ensemble\
+          \ import RandomForestClassifier\n    from sklearn.feature_selection import\
+          \ SelectKBest, f_classif\n    from sklearn.pipeline import Pipeline\n  \
+          \  from sklearn.model_selection import train_test_split\n    from sklearn.metrics\
+          \ import accuracy_score, recall_score, f1_score\n    import joblib\n   \
+          \ import logging\n\n    logging.basicConfig(level=logging.INFO)\n    logger\
+          \ = logging.getLogger(__name__)\n\n    logger.info(f\"Starting Hybrid RF+SelectKBest\
+          \ training. n_features={n_features}\")\n    df = pd.read_csv(input_dataset.path)\n\
+          \n    X = df.drop(columns=['isFraud'])\n    y = df['isFraud']\n\n    # Cap\
+          \ k to the actual number of features available\n    k = min(n_features,\
+          \ X.shape[1])\n    logger.info(f\"Selecting top {k} features out of {X.shape[1]}\
+          \ total\")\n\n    X_train, X_val, y_train, y_val = train_test_split(\n \
+          \       X, y, test_size=0.2, random_state=42, stratify=y\n    )\n\n    #\
+          \ Hybrid pipeline: feature selection \u2192 Random Forest with balanced\
+          \ class weights\n    model = Pipeline([\n        ('selector', SelectKBest(score_func=f_classif,\
+          \ k=k)),\n        ('classifier', RandomForestClassifier(\n            n_estimators=100,\n\
+          \            max_depth=8,\n            class_weight='balanced',   # cost-sensitive:\
+          \ penalises FN for minority class\n            random_state=42,\n      \
+          \      n_jobs=-1\n        ))\n    ])\n\n    model.fit(X_train, y_train)\n\
+          \n    y_pred = model.predict(X_val)\n    acc = accuracy_score(y_val, y_pred)\n\
+          \    rec = recall_score(y_val, y_pred, zero_division=0)\n    f1 = f1_score(y_val,\
+          \ y_pred, zero_division=0)\n\n    metrics.log_metric('internal_val_accuracy',\
+          \ acc)\n    metrics.log_metric('internal_val_recall', rec)\n    metrics.log_metric('internal_val_f1',\
+          \ f1)\n    logger.info(f\"Internal Val \u2014 Acc: {acc:.4f}, Recall: {rec:.4f},\
+          \ F1: {f1:.4f}\")\n\n    joblib.dump(model, model_artifact.path)\n    logger.info(\"\
+          Hybrid RF+SelectKBest model saved successfully.\")\n\n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 4.0
+          memoryLimit: 6.0
+    exec-train-lgbm:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train_lgbm
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train_lgbm(\n    input_dataset: Input[Dataset],\n    model_artifact:\
+          \ Output[Model],\n    metrics: Output[Metrics],\n    cost_sensitive: bool\
+          \ = True\n):\n    import pandas as pd\n    import lightgbm as lgb\n    from\
+          \ sklearn.model_selection import train_test_split\n    from sklearn.metrics\
+          \ import accuracy_score, recall_score\n    import joblib\n    import logging\n\
+          \n    logging.basicConfig(level=logging.INFO)\n    logger = logging.getLogger(__name__)\n\
+          \n    logger.info(f\"Starting LightGBM training. Cost Sensitive: {cost_sensitive}\"\
+          )\n    df = pd.read_csv(input_dataset.path)\n\n    X = df.drop(columns=['isFraud'])\n\
+          \    y = df['isFraud']\n\n    X_train, X_val, y_train, y_val = train_test_split(\n\
+          \        X, y, test_size=0.2, random_state=42, stratify=y\n    )\n\n   \
+          \ # Dynamically compute scale_pos_weight to penalize false negatives\n \
+          \   scale_pos_weight = 1.0\n    if cost_sensitive:\n        num_pos = (y_train\
+          \ == 1).sum()\n        num_neg = (y_train == 0).sum()\n        if num_pos\
+          \ > 0:\n            scale_pos_weight = (num_neg / num_pos) * 2.0  # amplified\
+          \ FN penalty\n        logger.info(f\"Using scale_pos_weight: {scale_pos_weight:.4f}\"\
+          )\n\n    model = lgb.LGBMClassifier(\n        n_estimators=100,\n      \
+          \  max_depth=6,\n        scale_pos_weight=scale_pos_weight,\n        random_state=42,\n\
+          \        verbose=-1\n    )\n\n    model.fit(X_train, y_train)\n\n    y_pred\
+          \ = model.predict(X_val)\n    acc = accuracy_score(y_val, y_pred)\n    rec\
+          \ = recall_score(y_val, y_pred, zero_division=0)\n\n    metrics.log_metric('internal_val_accuracy',\
+          \ acc)\n    metrics.log_metric('internal_val_recall', rec)\n    logger.info(f\"\
+          Internal Val \u2014 Acc: {acc:.4f}, Recall: {rec:.4f}\")\n\n    joblib.dump(model,\
+          \ model_artifact.path)\n    logger.info(\"LightGBM model saved successfully.\"\
+          )\n\n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 4.0
+          memoryLimit: 6.0
+    exec-validate-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - validate_data
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.3.0'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef validate_data(\n    input_dataset: Input[Dataset],\n    metrics:\
+          \ Output[Metrics]\n):\n    import pandas as pd\n    import logging\n\n \
+          \   logging.basicConfig(level=logging.INFO)\n    logger = logging.getLogger(__name__)\n\
+          \n    logger.info(\"Starting data validation...\")\n    df = pd.read_csv(input_dataset.path)\n\
+          \n    # Basic schema checks for IEEE CIS Fraud Detection\n    required_cols\
+          \ = ['isFraud', 'TransactionDT', 'TransactionAmt']\n    missing_req = [col\
+          \ for col in required_cols if col not in df.columns]\n\n    if missing_req:\n\
+          \        logger.error(f\"Missing required columns: {missing_req}\")\n  \
+          \      raise ValueError(f\"Schema validation failed. Missing: {missing_req}\"\
+          )\n\n    # Log metrics\n    fraud_count = int(df['isFraud'].sum())\n   \
+          \ total_count = len(df)\n    fraud_rate = fraud_count / total_count if total_count\
+          \ > 0 else 0\n\n    metrics.log_metric('total_transactions', total_count)\n\
+          \    metrics.log_metric('fraud_rate', fraud_rate)\n\n    logger.info(f\"\
+          Validation successful. Fraud rate: {fraud_rate:.4f}\")\n\n"
+        image: kfp-a4-base:v1
+        resources:
+          cpuLimit: 1.0
+          memoryLimit: 2.0
+pipelineInfo:
+  description: End-to-end pipeline for IEEE CIS Fraud Detection with multi-model training
+    and conditional deployment
+  name: fraud-detection-pipeline
+root:
+  dag:
+    outputs:
+      artifacts:
+        evaluate-model-confusion_matrix:
+          artifactSelectors:
+          - outputArtifactKey: confusion_matrix
+            producerSubtask: evaluate-model
+        evaluate-model-metrics:
+          artifactSelectors:
+          - outputArtifactKey: metrics
+            producerSubtask: evaluate-model
+        train-gb-metrics:
+          artifactSelectors:
+          - outputArtifactKey: metrics
+            producerSubtask: train-gb
+        train-hybrid-metrics:
+          artifactSelectors:
+          - outputArtifactKey: metrics
+            producerSubtask: train-hybrid
+        train-lgbm-metrics:
+          artifactSelectors:
+          - outputArtifactKey: metrics
+            producerSubtask: train-lgbm
+        validate-data-metrics:
+          artifactSelectors:
+          - outputArtifactKey: metrics
+            producerSubtask: validate-data
+    tasks:
+      deploy-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-deploy-model
+        dependentTasks:
+        - evaluate-model
+        - train-gb
+        inputs:
+          artifacts:
+            eval_metrics:
+              taskOutputArtifact:
+                outputArtifactKey: metrics
+                producerTask: evaluate-model
+            model_artifact:
+              taskOutputArtifact:
+                outputArtifactKey: model_artifact
+                producerTask: train-gb
+          parameters:
+            recall_threshold:
+              componentInputParameter: recall_threshold
+        taskInfo:
+          name: deploy-model
+      evaluate-model:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-evaluate-model
+        dependentTasks:
+        - feature-engineering
+        - train-gb
+        inputs:
+          artifacts:
+            model_artifact:
+              taskOutputArtifact:
+                outputArtifactKey: model_artifact
+                producerTask: train-gb
+            test_dataset:
+              taskOutputArtifact:
+                outputArtifactKey: output_dataset
+                producerTask: feature-engineering
+        taskInfo:
+          name: evaluate-model
+      feature-engineering:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-feature-engineering
+        dependentTasks:
+        - preprocess-data
+        inputs:
+          artifacts:
+            input_dataset:
+              taskOutputArtifact:
+                outputArtifactKey: output_dataset
+                producerTask: preprocess-data
+          parameters:
+            imbalance_strategy:
+              componentInputParameter: imbalance_strategy
+        taskInfo:
+          name: feature-engineering
+      ingest-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-ingest-data
+        inputs:
+          parameters:
+            data_path:
+              componentInputParameter: data_path
+            nrows:
+              componentInputParameter: nrows
+        retryPolicy:
+          backoffDuration: 0s
+          backoffFactor: 2.0
+          backoffMaxDuration: 3600s
+          maxRetryCount: 2
+        taskInfo:
+          name: ingest-data
+      preprocess-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-preprocess-data
+        dependentTasks:
+        - ingest-data
+        - validate-data
+        inputs:
+          artifacts:
+            input_dataset:
+              taskOutputArtifact:
+                outputArtifactKey: output_dataset
+                producerTask: ingest-data
+        taskInfo:
+          name: preprocess-data
+      train-gb:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-train-gb
+        dependentTasks:
+        - feature-engineering
+        inputs:
+          artifacts:
+            input_dataset:
+              taskOutputArtifact:
+                outputArtifactKey: output_dataset
+                producerTask: feature-engineering
+          parameters:
+            cost_sensitive:
+              componentInputParameter: cost_sensitive
+        taskInfo:
+          name: train-gb
+      train-hybrid:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-train-hybrid
+        dependentTasks:
+        - feature-engineering
+        inputs:
+          artifacts:
+            input_dataset:
+              taskOutputArtifact:
+                outputArtifactKey: output_dataset
+                producerTask: feature-engineering
+        taskInfo:
+          name: train-hybrid
+      train-lgbm:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-train-lgbm
+        dependentTasks:
+        - feature-engineering
+        inputs:
+          artifacts:
+            input_dataset:
+              taskOutputArtifact:
+                outputArtifactKey: output_dataset
+                producerTask: feature-engineering
+          parameters:
+            cost_sensitive:
+              componentInputParameter: cost_sensitive
+        taskInfo:
+          name: train-lgbm
+      validate-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-validate-data
+        dependentTasks:
+        - ingest-data
+        inputs:
+          artifacts:
+            input_dataset:
+              taskOutputArtifact:
+                outputArtifactKey: output_dataset
+                producerTask: ingest-data
+        taskInfo:
+          name: validate-data
+  inputDefinitions:
+    parameters:
+      cost_sensitive:
+        defaultValue: true
+        isOptional: true
+        parameterType: BOOLEAN
+      data_path:
+        defaultValue: s3://mlpipeline/data/train_transaction.csv
+        isOptional: true
+        parameterType: STRING
+      imbalance_strategy:
+        defaultValue: smote
+        isOptional: true
+        parameterType: STRING
+      nrows:
+        defaultValue: 100000.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      recall_threshold:
+        defaultValue: 0.85
+        isOptional: true
+        parameterType: NUMBER_DOUBLE
+  outputDefinitions:
+    artifacts:
+      evaluate-model-confusion_matrix:
+        artifactType:
+          schemaTitle: system.ClassificationMetrics
+          schemaVersion: 0.0.1
+      evaluate-model-metrics:
+        artifactType:
+          schemaTitle: system.Metrics
+          schemaVersion: 0.0.1
+      train-gb-metrics:
+        artifactType:
+          schemaTitle: system.Metrics
+          schemaVersion: 0.0.1
+      train-hybrid-metrics:
+        artifactType:
+          schemaTitle: system.Metrics
+          schemaVersion: 0.0.1
+      train-lgbm-metrics:
+        artifactType:
+          schemaTitle: system.Metrics
+          schemaVersion: 0.0.1
+      validate-data-metrics:
+        artifactType:
+          schemaTitle: system.Metrics
+          schemaVersion: 0.0.1
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.3.0
