@@ -165,6 +165,11 @@ jobs:
           KFP_ENDPOINT: ${{ secrets.KFP_ENDPOINT }}
           TRIGGER_REASON: ${{ github.event.action || 'manual' }}
         run: |
+          if [ -z "$KFP_ENDPOINT" ]; then
+            echo "KFP_ENDPOINT secret not set — skipping pipeline submission"
+            echo "(Local Minikube cluster is not reachable from GitHub Actions runners)"
+            exit 0
+          fi
           python - <<'EOF'
           import kfp, os
 
@@ -172,7 +177,7 @@ jobs:
           run = client.create_run_from_pipeline_package(
               pipeline_file='pipelines/fraud_pipeline.yaml',
               arguments={
-                  'data_path': '/tmp/train_transaction.csv',
+                  'data_path': 's3://mlpipeline/data/train_transaction.csv',
                   'imbalance_strategy': 'smote',
                   'cost_sensitive': True,
                   'recall_threshold': 0.85
